@@ -5,8 +5,14 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 
+import os
 import unittest
 import facebook_gql_scraper as fgs
+
+# These tests call live Facebook with a real account (upstream suite). They never run by default:
+# set FGS_LIVE=1 and provide facebook_cookies.json to run them on purpose.
+if os.environ.get("FGS_LIVE") != "1":
+    raise unittest.SkipTest("live Facebook tests: set FGS_LIVE=1 to run")
 
 
 # ============================================================
@@ -43,7 +49,7 @@ AD_ID = "2388927751645629"
 class TestFacebook(unittest.TestCase):
 
     def setUp(self):
-        self.fbContext = fgs.FacebookContext(cookies_file="facebook_cookies.json", debug=True)
+        self.fbContext = fgs.FacebookContext(cookies_file="facebook_cookies.json")
 
     # ========================================================
     # Profile
