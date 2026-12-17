@@ -330,9 +330,16 @@ def _parse_feed_post(edge) -> list[ParserFeedPost]:
     if comet_story.get("message", None) is not None:
         text = comet_story.get("message", {}).get("text", None)
 
+    # The feed already carries the post's feedback id (same value as the single-post query),
+    # so reading comments needs no extra request for the full post.
+    feedback = node.get("feedback") or {}
+    associated_group = feedback.get("associated_group") or {}
+
     return [
         ParserPost(
             id=post_id,
+            feedback_id=feedback.get("id"),
+            group_id=associated_group.get("id"),
             creation_time=node.get("creation_time"),
             url=(node.get("comet_sections", {}).get("content", {}).get("story", {}) or {}).get("wwwURL"),
             author=ParserProfileRef(

@@ -1,12 +1,13 @@
 
+import hashlib
 import json
 import logging
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-from py_mini_racer import MiniRacer
-
-from .exceptions import SessionExpiredError
+import requests
+from py_mini_racer import JSEvalException, MiniRacer
 
 logger = logging.getLogger(__name__)
 
@@ -247,24 +248,27 @@ class FacebookOperationDiscovery:
         runtime = MiniRacer()
         runtime.eval(_RUNTIME)
 
+        logger.info(
+            "Discovery of %s: %d scripts listed by %s",
+            operation_name, len(script_urls), urlparse(page_url).path,
+        )
+
         for script_url in script_urls:
+            # Network, policy and session errors propagate: only a single bundle that is
+            # missing on the CDN, or that does not evaluate, is skipped.
             try:
                 source = self._fetch_bundle(script_url, operation_name)
+            except requests.HTTPError as e:
+                logger.warning("Could not fetch Facebook script %s: %s", script_url, e)
+                continue
 
-                if not source:
-                    continue
+            if not source:
+                continue
 
+            try:
                 runtime.eval(source, timeout_sec=self.timeout_sec)
-            except SessionExpiredError:
-                raise
-
-            except Exception:
-                
-                logger.warning(
-                    "Could not evaluate Facebook script %s",
-                    script_url,
-                    exc_info=True,
-                )
+            except JSEvalException as e:
+                logger.warning("Could not evaluate Facebook script %s: %s", script_url, e)
 
         operations = self._collect(runtime)
 
@@ -343,11 +347,38 @@ class FacebookOperationDiscovery:
 
         return list(dict.fromkeys(result))
 
-    def _fetch_bundle(self, url: str, operation_name: str) -> str:
+    def _bundle_source(self, url: str) -> str:
+        """
+        Fetch a static bundle, using the context's memory cache and optional disk cache
+        (``bundle_cache_dir``). Bundle URLs are content-hashed, so a cached copy never goes stale.
+        """
+        cache = getattr(self.context, "_bundle_cache", None)
+        if cache is not None and url in cache:
+            return cache[url]
+
+        cache_dir = getattr(self.context, "bundle_cache_dir", None)
+        cache_file = None
+        if cache_dir:
+            cache_file = Path(cache_dir) / (hashlib.sha1(url.encode("utf-8")).hexdigest() + ".js")
+            if cache_file.exists():
+                source = cache_file.read_text(encoding="utf-8")
+                if cache is not None:
+                    cache[url] = source
+                return source
+
         response = self.context.get(url)
         response.raise_for_status()
-
         source = response.text
+
+        if cache is not None:
+            cache[url] = source
+        if cache_file is not None:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(source, encoding="utf-8")
+        return source
+
+    def _fetch_bundle(self, url: str, operation_name: str) -> str:
+        source = self._bundle_source(url)
 
         if operation_name not in source and "relayprovider" not in source:
             return ""

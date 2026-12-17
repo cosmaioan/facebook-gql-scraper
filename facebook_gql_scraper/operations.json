@@ -1,0 +1,546 @@
+{
+ "_comment": "GraphQL operations known to work, used before any doc-id discovery. Observed 2026-12-17 with upstream 0.13.0 discovery (docId + argument sets, no user data). When Facebook rejects a docId the library rediscovers it for that session; refresh this file from a state_file after such a run.",
+ "observed": "2026-12-17",
+ "operations": {
+  "CometPhotoRootContentQuery": {
+   "docId": "40583772771268076",
+   "args": {
+    "feedLocation": [
+     null
+    ],
+    "feedbackSource": [
+     null
+    ],
+    "focusCommentID": [
+     null
+    ],
+    "glbFileURIHackToRenderAs3D_DO_NOT_USE": [
+     null
+    ],
+    "isMediaset": [
+     null
+    ],
+    "mediasetToken": [
+     ""
+    ],
+    "nodeID": [
+     null
+    ],
+    "privacySelectorRenderLocation": [
+     null
+    ],
+    "renderLocation": [
+     null
+    ],
+    "scale": [
+     null
+    ],
+    "shouldShowComments": [
+     true
+    ],
+    "useDefaultActor": [
+     false
+    ],
+    "__relay_internal__pv__GHLShouldChangeSponsoredDataFieldNamerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__TestPilotShouldIncludeDemoAdUseCaserelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFIShareActionMigrationrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider": [
+     "ORIGINAL",
+     "AUTO_TRANSLATE"
+    ],
+    "__relay_internal__pv__IsWorkUserrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFIReactionsEnableShortNamerelayprovider": [
+     false
+    ],
+    "__relay_internal__pv__CometUFISingleLineUFIrelayprovider": [
+     true,
+     false
+    ],
+    "__relay_internal__pv__CometImmersivePhotoCanUserDisable3DMotionrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__GeminiUFISaveToKnowledgeHubGKrelayprovider": [
+     false,
+     true
+    ]
+   }
+  },
+  "CometSinglePostDialogContentQuery": {
+   "docId": "30783150521273656",
+   "args": {
+    "feedLocation": [
+     "POST_PERMALINK_DIALOG"
+    ],
+    "feedbackSource": [
+     2
+    ],
+    "focusCommentID": [
+     null
+    ],
+    "privacySelectorRenderLocation": [
+     "COMET_STREAM"
+    ],
+    "referringStoryRenderLocation": [
+     null
+    ],
+    "renderLocation": [
+     "permalink"
+    ],
+    "scale": [
+     1
+    ],
+    "shouldChangeNodeFieldName": [
+     false
+    ],
+    "storyID": [
+     null
+    ],
+    "useDefaultActor": [
+     false
+    ],
+    "__relay_internal__pv__GHLShouldChangeAdIdFieldNamerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__GHLShouldChangeSponsoredDataFieldNamerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometFeedStory_enable_reactor_facepilerelayprovider": [
+     false
+    ],
+    "__relay_internal__pv__CometFeedStory_enable_post_permalink_white_space_clickrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__IsWorkUserrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__TestPilotShouldIncludeDemoAdUseCaserelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__FBReels_deprecate_short_form_video_context_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFI_dedicated_comment_routable_dialog_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__FBReels_enable_view_dubbed_audio_type_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometFeedShareMedia_shouldPrefetchShareImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometImmersivePhotoCanUserDisable3DMotionrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__WorkCometIsEmployeeGKProviderrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__IsMergQAPollsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__FBReelsMediaFooter_comet_enable_reels_ads_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFIReactionsEnableShortNamerelayprovider": [
+     false
+    ],
+    "__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider": [
+     "ORIGINAL",
+     "AUTO_TRANSLATE"
+    ],
+    "__relay_internal__pv__GeminiUFISaveToKnowledgeHubGKrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFIShareActionMigrationrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFISingleLineUFIrelayprovider": [
+     true,
+     false
+    ],
+    "__relay_internal__pv__relay_provider_comet_ufi_ssr_seo_deferrelayprovider": [
+     true,
+     false
+    ],
+    "__relay_internal__pv__FBReelsIFUTileContent_reelsIFUPlayOnHoverrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__GroupsCometGYSJFeedItemHeightrelayprovider": [
+     150,
+     206
+    ],
+    "__relay_internal__pv__StoriesShouldEnablePhotosensitiveContentWarningrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShouldEnableBakedInTextStoriesrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__StoriesShouldIncludeFbNotesrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ProfileCometSeoIsViewerLoggedOutrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometSinglePostDialogContent_isFloatingCTAEnabledrelayprovider": [
+     false,
+     true
+    ]
+   }
+  },
+  "CommentsListComponentsPaginationQuery": {
+   "docId": "28308743072135464",
+   "args": {
+    "commentsAfterCount": [
+     null
+    ],
+    "commentsAfterCursor": [
+     null
+    ],
+    "commentsBeforeCount": [
+     null
+    ],
+    "commentsBeforeCursor": [
+     null
+    ],
+    "commentsIntentToken": [
+     null
+    ],
+    "feedLocation": [
+     null
+    ],
+    "focusCommentID": [
+     null
+    ],
+    "id": [
+     null
+    ],
+    "scale": [
+     null
+    ],
+    "targetDialect": [
+     null
+    ],
+    "useDefaultActor": [
+     null
+    ],
+    "__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider": [
+     "ORIGINAL",
+     "AUTO_TRANSLATE"
+    ],
+    "__relay_internal__pv__IsWorkUserrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider": [
+     false,
+     true
+    ]
+   }
+  },
+  "Depth1CommentsListPaginationQuery": {
+   "docId": "29711252485226229",
+   "args": {
+    "clientKey": [
+     null
+    ],
+    "expansionToken": [
+     null
+    ],
+    "feedLocation": [
+     null
+    ],
+    "focusCommentID": [
+     null
+    ],
+    "id": [
+     null
+    ],
+    "repliesAfterCount": [
+     null
+    ],
+    "repliesAfterCursor": [
+     null
+    ],
+    "repliesBeforeCount": [
+     null
+    ],
+    "repliesBeforeCursor": [
+     null
+    ],
+    "scale": [
+     null
+    ],
+    "useDefaultActor": [
+     null
+    ],
+    "__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider": [
+     "ORIGINAL",
+     "AUTO_TRANSLATE"
+    ],
+    "__relay_internal__pv__IsWorkUserrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider": [
+     false,
+     true
+    ]
+   }
+  },
+  "GroupsCometFeedRegularStoriesPaginationQuery": {
+   "docId": "29845199928498411",
+   "args": {
+    "count": [
+     null
+    ],
+    "cursor": [
+     null
+    ],
+    "feedLocation": [
+     null
+    ],
+    "feedType": [
+     null
+    ],
+    "feedbackSource": [
+     null
+    ],
+    "filterTopicId": [
+     null
+    ],
+    "focusCommentID": [
+     null
+    ],
+    "id": [
+     null
+    ],
+    "privacySelectorRenderLocation": [
+     null
+    ],
+    "referringStoryRenderLocation": [
+     null
+    ],
+    "renderLocation": [
+     null
+    ],
+    "scale": [
+     null
+    ],
+    "sortingSetting": [
+     null
+    ],
+    "stream_initial_count": [
+     null
+    ],
+    "useDefaultActor": [
+     null
+    ],
+    "youthIntegrityHostID": [
+     null
+    ],
+    "__relay_internal__pv__GHLShouldChangeAdIdFieldNamerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__GHLShouldChangeSponsoredDataFieldNamerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometFeedStory_enable_reactor_facepilerelayprovider": [
+     false
+    ],
+    "__relay_internal__pv__CometFeedStory_enable_post_permalink_white_space_clickrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__IsWorkUserrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__TestPilotShouldIncludeDemoAdUseCaserelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__FBReels_deprecate_short_form_video_context_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFI_dedicated_comment_routable_dialog_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__FBReels_enable_view_dubbed_audio_type_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometFeedShareMedia_shouldPrefetchShareImagerelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometImmersivePhotoCanUserDisable3DMotionrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__WorkCometIsEmployeeGKProviderrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__IsMergQAPollsrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__FBReelsMediaFooter_comet_enable_reels_ads_gkrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFIReactionsEnableShortNamerelayprovider": [
+     false
+    ],
+    "__relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider": [
+     "ORIGINAL",
+     "AUTO_TRANSLATE"
+    ],
+    "__relay_internal__pv__GeminiUFISaveToKnowledgeHubGKrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFIShareActionMigrationrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__CometUFISingleLineUFIrelayprovider": [
+     true,
+     false
+    ],
+    "__relay_internal__pv__relay_provider_comet_ufi_ssr_seo_deferrelayprovider": [
+     true,
+     false
+    ],
+    "__relay_internal__pv__FBReelsIFUTileContent_reelsIFUPlayOnHoverrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__GroupsCometGYSJFeedItemHeightrelayprovider": [
+     150,
+     206
+    ],
+    "__relay_internal__pv__StoriesShouldEnablePhotosensitiveContentWarningrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__ShouldEnableBakedInTextStoriesrelayprovider": [
+     false,
+     true
+    ],
+    "__relay_internal__pv__StoriesShouldIncludeFbNotesrelayprovider": [
+     false,
+     true
+    ]
+   }
+  }
+ }
+}

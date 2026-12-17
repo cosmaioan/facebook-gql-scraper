@@ -10,3 +10,11 @@ graphql_debug/
 facebook_cookies.json
 facebook_state.json
 
+
+# fork: secrets and caches never go into git
+*cookies*.json
+*_state.json
+fgs-bundle-cache/
+.pytest_cache/
+operations.txt
+providers.txt

@@ -1,15 +1,16 @@
 import json
 import base64
+import copy
 import logging
 import os
 import re
 from datetime import datetime, timezone, timedelta, date
+from importlib import resources
 from typing import Optional, Literal
-
-import requests
-from urllib.parse import quote
+from urllib.parse import quote, parse_qs, urlencode
 
 from . import __version__
+from .cookies import apply_cookies, load_cookie_file, read_chrome_session
 from .facebookConsolidater import consolidate_jsonl
 from .unifiedFacebookParser import parse_facebook_payload, json_default
 from .exceptions import (
@@ -21,12 +22,84 @@ from .exceptions import (
     SchemaChangedError,
     EmptyNodeError,
     RateLimitExceededError,
-    LoginRequiredError
+    LoginRequiredError,
+    InvalidUsageError,
 )
 from .facebookNoiseRemoval import remove_raw_facebook_json_noise
 from .facebookOperationDiscovery import FacebookOperationDiscovery
+from .session import GuardedSession, RequestPolicy
 
 logger = logging.getLogger(__name__)
+
+# Chrome version the default headers claim to be. Kept in one place so the User-Agent and the
+# client hints (sec-ch-ua) always agree.
+DEFAULT_CHROME_VERSION = "152.0.7977.83"
+
+_REDACT_FORM_KEYS = ("fb_dtsg", "lsd", "jazoest", "__user", "av")
+_REDACT_HEADERS = ("cookie", "set-cookie", "x-fb-lsd", "authorization", "proxy-authorization")
+
+
+def _chrome_user_agent(major: str) -> str:
+    return (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        f"Chrome/{major}.0.0.0 Safari/537.36"
+    )
+
+
+def _client_hints(full_version: str) -> dict:
+    major = full_version.split(".")[0]
+    return {
+        "sec-ch-ua": f'"Chromium";v="{major}", "Not?A_Brand";v="24", "Google Chrome";v="{major}"',
+        "sec-ch-ua-full-version-list": (
+            f'"Chromium";v="{full_version}", "Not?A_Brand";v="24.0.0.0", "Google Chrome";v="{full_version}"'
+        ),
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-model": '""',
+        "sec-ch-ua-platform": '"Windows"',
+        "sec-ch-ua-platform-version": '"19.0.0"',
+    }
+
+
+def _load_seed_operations() -> dict:
+    """Known GraphQL operations shipped with the package (docId + variables), see operations.json."""
+    try:
+        text = resources.files(__package__).joinpath("operations.json").read_text(encoding="utf-8")
+    except (FileNotFoundError, ModuleNotFoundError):
+        return {}
+    return json.loads(text).get("operations") or {}
+
+
+_REDACT_TEXT_PATTERNS = (
+    re.compile(r'("(?:token|dtsgToken|async_get_token|USER_ID|ACCOUNT_ID|actorID)"\s*:\s*")[^"]*(")'),
+    re.compile(r'(name=\\?"(?:fb_dtsg|lsd|jazoest)\\?" value=\\?")[^"\\]*'),
+)
+
+
+def _redact_text(text: str) -> str:
+    """Remove session tokens and the logged-in user's id from a response body kept for debugging."""
+    for pattern in _REDACT_TEXT_PATTERNS:
+        text = pattern.sub(lambda m: m.group(1) + "<redacted>" + (m.group(2) if m.lastindex and m.lastindex >= 2 else ""), text)
+    return text
+
+
+def _redact_headers(headers) -> dict:
+    return {
+        k: ("<redacted>" if k.lower() in _REDACT_HEADERS else v)
+        for k, v in dict(headers).items()
+    }
+
+
+def _redact_form(body) -> Optional[str]:
+    if body is None:
+        return None
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", errors="replace")
+    form = parse_qs(body, keep_blank_values=True)
+    for key in _REDACT_FORM_KEYS:
+        if key in form:
+            form[key] = ["<redacted>"]
+    return urlencode(form, doseq=True)
 
 
 class FacebookContext:
@@ -35,117 +108,140 @@ class FacebookContext:
 
     Manages the shared session, cookies, and GraphQL request state.
 
-    :param cookies_file: Path to the Facebook cookies JSON file.
-    :param state_file: Path to the saved Facebook request state.
-    :param user_agent: User-Agent used for Facebook requests.
-    :param proxy: Proxy URL used for Facebook HTTP/HTTPS requests. Supports proxies with optional authentication, e.g. ``http://user:password@host:port``.
-    :param quiet: Whether to suppress progress messages.
-    :param debug: Whether to save debug request/response data.
+    Every request goes through a :class:`~facebook_gql_scraper.session.RequestPolicy`: only
+    facebook.com / fbcdn.net, one request at a time, 10 s + 0-5 s between facebook.com requests by
+    default, no automatic retries except one doc-id rediscovery and one token refresh per call.
+
+    :param cookies_file: Path to a Facebook cookies JSON file (Cookie-Editor export, Chrome
+        DevTools list, or ``{name: value}``).
+    :param state_file: Optional path where discovered doc ids are cached between runs. ``None``
+        (default) keeps them in memory only. The session token is written there only with
+        ``persist_token=True``.
+    :param user_agent: User-Agent for Facebook requests. Default: the running Chrome's own when
+        ``cookies_from_chrome`` is used, else a fixed Chrome on Windows.
+    :param proxy: Proxy URL for Facebook requests, e.g. ``http://user:password@host:port``.
+        TLS certificates are still verified.
+    :param quiet: Log progress messages at DEBUG instead of INFO.
+    :param debug: Save request/response data (cookies and tokens redacted) to ``debug_dir``.
     :param debug_dir: Directory for debug files.
+    :param cookies_from_chrome: Read the cookies from the running Chrome over its
+        remote-debugging endpoint (the user clicks "Allow" in Chrome). See
+        :mod:`facebook_gql_scraper.cookies`.
+    :param chrome_user_data_dir: Chrome user data directory (default: the standard one).
+    :param chrome_timeout: Seconds to wait for the Allow click.
+    :param policy: Request policy (spacing, caps). Default :class:`RequestPolicy()`.
+    :param bundle_cache_dir: Optional directory to cache Facebook's static JS bundles used by
+        doc-id discovery (their URLs are content-hashed).
+    :param persist_token: Also store the fb_dtsg session token in ``state_file``.
     """
 
     def __init__(
         self,
         cookies_file: Optional[str] = None,
-        state_file: str = "facebook_state.json",
+        state_file: Optional[str] = None,
         user_agent: Optional[str] = None,
         proxy: Optional[str] = None,
         quiet: bool = False,
         debug: bool = False,
         debug_dir: str = "graphql_debug",
+        *,
+        cookies_from_chrome: bool = False,
+        chrome_user_data_dir: Optional[str] = None,
+        chrome_timeout: float = 300,
+        policy: Optional[RequestPolicy] = None,
+        bundle_cache_dir: Optional[str] = None,
+        persist_token: bool = False,
     ):
+        if cookies_file and cookies_from_chrome:
+            raise InvalidUsageError("use either cookies_file or cookies_from_chrome, not both")
+
         self.quiet = quiet
         self.debug = debug
         self.debug_dir = debug_dir
-        if user_agent is None:
-            user_agent = (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/151.0.0.0 Safari/537.36"
-            )
-        if cookies_file:
-            self.login = True
-        else:
-            self.login = False
-
-
-        self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "user-agent": user_agent,
-                "accept": "*/*",
-                "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
-                "cache-control": "no-cache",
-                "content-type": "application/x-www-form-urlencoded",
-                "origin": "https://web.facebook.com",
-                "pragma": "no-cache",
-                "priority": "u=1, i",
-                "sec-fetch-site": "same-origin",
-                # Below are optional to have
-                "referer": "https://web.facebook.com/",
-                "sec-ch-ua": '"Chromium";v="152", "Not?A_Brand";v="24", "Google Chrome";v="152"',
-                "sec-ch-ua-full-version-list": '"Chromium";v="152.0.7977.83", "Not?A_Brand";v="24.0.0.0", "Google Chrome";v="152.0.7977.83"',
-                "sec-ch-ua-mobile": "?0",
-                "sec-ch-ua-model": '""',
-                "sec-ch-ua-platform": '"Windows"',
-                "sec-ch-ua-platform-version": '"19.0.0"',
-                "sec-fetch-dest": "empty",
-                "sec-fetch-mode": "cors",
-            }
-        )
-
-        if proxy:
-            self.session.proxies.update(
-                {
-                    "http": proxy,
-                    "https": proxy,
-                }
-            )
-            self.session.verify = False
+        self.login = bool(cookies_file or cookies_from_chrome)
 
         self._cookies_file = cookies_file
+        self._cookies_from_chrome = cookies_from_chrome
+        self._chrome_user_data_dir = chrome_user_data_dir
+        self._chrome_timeout = chrome_timeout
         self._state_file = state_file
+        self._persist_token = persist_token
+        self.bundle_cache_dir = bundle_cache_dir
+
+        self.session = GuardedSession(policy)
+
+        chrome_session = None
+        if cookies_from_chrome:
+            chrome_session = read_chrome_session(chrome_user_data_dir, timeout=chrome_timeout)
+
+        full_version = DEFAULT_CHROME_VERSION
+        if user_agent is None and chrome_session and chrome_session.user_agent:
+            user_agent = chrome_session.user_agent
+            product = chrome_session.product or ""
+            if product.startswith("Chrome/"):
+                full_version = product.split("/", 1)[1]
+        if user_agent is None:
+            user_agent = _chrome_user_agent(full_version.split(".")[0])
+
+        headers = {
+            "user-agent": user_agent,
+            "accept": "*/*",
+            "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
+            "cache-control": "no-cache",
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "https://web.facebook.com",
+            "pragma": "no-cache",
+            "priority": "u=1, i",
+            "sec-fetch-site": "same-origin",
+            "referer": "https://web.facebook.com/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+        }
+        # Client hints only when they can match the user agent's Chrome version.
+        m = re.search(r"Chrome/(\d+)", user_agent)
+        if m:
+            if not full_version.startswith(m.group(1) + "."):
+                full_version = f"{m.group(1)}.0.0.0"
+            headers.update(_client_hints(full_version))
+        self.session.headers.update(headers)
+
+        if proxy:
+            self.session.proxies.update({"http": proxy, "https": proxy})
 
         # --- doc-id caches ---
-        self.operations = {}  # { operation_name: {doctId, args}
+        self.operations = {}  # { operation_name: {docId, args} } learned or loaded this session
+        self._seed_operations = _load_seed_operations()
+        self._invalidated_operations = set()
+        self._bundle_cache = {}
 
-        self.operation_discovery: FacebookOperationDiscovery= FacebookOperationDiscovery(self)
-
+        self.operation_discovery: FacebookOperationDiscovery = FacebookOperationDiscovery(self)
 
         # --- csrf token (lazy, refreshed on demand) ---
         self.csrf_token = None
 
         if self.login:
-            self._load_cookies()
+            self._load_cookies(chrome_session.cookies if chrome_session else None)
         self._load_state()
 
     def progress(self, message):
-        """User-facing status. Visible by default. Silenced by quiet=True."""
-        if not self.quiet:
-            print(message, flush=True)
+        """Progress message: logged at INFO, or DEBUG with quiet=True."""
+        logger.log(logging.DEBUG if self.quiet else logging.INFO, message)
 
-    def _load_cookies(self):
-        """Load cookies from the cookies file into the session. No-op if file missing."""
-        try:
-            with open(self._cookies_file, "r", encoding="utf-8") as f:
-                raw_cookies = json.load(f)
-        except FileNotFoundError as e:
-            raise FileNotFoundError(
-                f"Facebook cookies file not found: {self._cookies_file}"
-            ) from e
-
-        except json.JSONDecodeError as e:
-            raise ValueError(
-                f"Invalid JSON in cookies file: {self._cookies_file}"
-            ) from e
-
-        cookies = {
-            c["name"]: c["value"] for c in raw_cookies if "name" in c and "value" in c
-        }
-        self.session.cookies.update(cookies)
+    def _load_cookies(self, cookies=None):
+        """Load cookies (from Chrome, the cookies file, or the given list) into the session."""
+        if cookies is None:
+            if self._cookies_from_chrome:
+                cookies = read_chrome_session(
+                    self._chrome_user_data_dir, timeout=self._chrome_timeout
+                ).cookies
+            else:
+                cookies = load_cookie_file(self._cookies_file)
+        apply_cookies(self.session, cookies)
 
     def _load_state(self):
-        """Attempt to load previously-saved state (operations + fb_dtsg)."""
+        """Attempt to load previously-saved state (operations, and fb_dtsg if persisted)."""
+        if not self._state_file:
+            return
         try:
             with open(self._state_file, "r", encoding="utf-8") as f:
                 state = json.load(f)
@@ -163,26 +259,23 @@ class FacebookContext:
             return
 
         self.operations = state.get("operations") or {}
-        if self.login:
+        if self.login and self._persist_token:
             self.csrf_token = state.get("fb_dtsg")
 
     def _save_state(self):
-        """Persist operation doc-ids and the dtsg token to disk."""
+        """Persist operation doc-ids (and the dtsg token only with persist_token=True)."""
+        if not self._state_file:
+            return
+
+        state = {
+            "version": __version__,
+            "operations": self.operations,
+        }
+        if self.login and self._persist_token:
+            state["fb_dtsg"] = self.csrf_token
 
         with open(self._state_file, "w", encoding="utf-8") as f:
-            state = {
-                "version": __version__,
-                "operations": self.operations,
-                "fb_dtsg": None,
-            }
-
-            if self.login:
-                state["fb_dtsg"] = self.csrf_token
-
-            json.dump(
-                state,
-                f, indent=2, ensure_ascii=False,
-            )
+            json.dump(state, f, indent=2, ensure_ascii=False)
 
     def _check_session_dead(self, response) -> bool:
         """Return True if the session is dead, False otherwise."""
@@ -322,19 +415,21 @@ class FacebookContext:
 
     def _resolve_doc_id(self, operation_name: str, reference_page_url: str) -> str:
         """
-        Return the doc_id for the given operation, using caches where possible.
-        Falls back to running the operation discovery flow.
-        """
-        # 1. global cache
-        cached = self.operations.get(operation_name)
-        if cached:
-            doc_id = cached.get("docId")
-            if doc_id:
-                return doc_id
+        Return the doc_id for the given operation.
 
-        # 2. discovery
-        self.progress("Discovering doc_id ...")
-        logger.info("Discovering doc_id for %s ...", operation_name)
+        Order: operations learned this session or loaded from ``state_file``, then the operations
+        shipped in ``operations.json``, then discovery from Facebook's JS bundles.
+        """
+        cached = self.operations.get(operation_name)
+        if cached and cached.get("docId"):
+            return cached["docId"]
+
+        seed = self._seed_operations.get(operation_name)
+        if seed and seed.get("docId") and operation_name not in self._invalidated_operations:
+            self.operations[operation_name] = copy.deepcopy(seed)
+            return seed["docId"]
+
+        self.progress(f"Discovering doc_id for {operation_name} ...")
         record = self.operation_discovery.discover_operation(reference_page_url, operation_name)
 
         doc_id = (record or {}).get("docId")
@@ -347,17 +442,16 @@ class FacebookContext:
         return doc_id
 
     def _invalidate_doc_id(self, operation_name: str):
-        """Drop a stale doc_id from both caches, and persist."""
+        """Drop a stale doc_id (also the shipped one for this session), and persist."""
         self.operations.pop(operation_name, None)
-
+        self._invalidated_operations.add(operation_name)
         self._save_state()
 
     def reload_cookies(self):
-        """Re-read the cookies file into the current session."""
-        self.session.cookies.clear()
+        """Re-read the cookies (from the cookies file, or from Chrome) into the current session."""
         self._load_cookies()
 
-    def get(self, url, headers={}):
+    def get(self, url, headers=None):
         """
         GET a Facebook HTML page as a browser navigation.
 
@@ -368,39 +462,34 @@ class FacebookContext:
         :return: The HTTP response.
         :rtype: requests.Response
         """
-        headers["accept"]="text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
-        
-        response = self.session.get(
-            url,
-            headers=headers
-        )
+        headers = dict(headers or {})
+        headers["accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+
+        response = self.session.get(url, headers=headers)
 
         if self.debug:
-            self.debug_response(
-                response=response,
-            )
-        
+            self.debug_response(response=response)
+
         if self._check_session_dead(response):
             raise SessionExpiredError("Facebook Cookies are expired.")
 
         return response
 
-
     def post(self, url, *, data=None, headers=None):
         """Generic HTTP POST."""
+        data = dict(data or {})
         data["__comet_req"] = 15
         data["__a"] = 1
-        
-        response = self.session.post(url, data=data, headers=headers)
 
-        return response
+        return self.session.post(url, data=data, headers=headers)
 
     def post_graphql(self, operation_name, reference_page_url, variables, _retried_count=0):
         """
         Send a GraphQL request for the given operation.
 
-        Looks up the doc_id (from cache or discovery), sends the full variables
-        dict, and self-heals on doc-id rotation or dtsg rejection.
+        Looks up the doc_id (from cache, operations.json or discovery) and sends the variables.
+        At most one recovery per call: a doc-id rediscovery or a fb_dtsg refresh. An empty node,
+        rate limit, login wall or schema change raises at once; nothing else is retried.
         """
 
         doc_id = self._resolve_doc_id(operation_name, reference_page_url)
@@ -420,104 +509,70 @@ class FacebookContext:
         if self.login:
             payload["fb_dtsg"] = csrf_token
 
-        self.progress(f"Sending FacebookGql Request ...")
-        logger.info("Sending FacebookGql Request (%s)", operation_name)
-
+        self.progress(f"GraphQL request {operation_name}")
 
         response = self.post(
             "https://web.facebook.com/api/graphql/", data=payload
         )
 
-
         if self.debug:
-            self.debug_response(
-                response,
-                operation_name,
-                doc_id,
-            )
-        
+            self.debug_response(response, operation_name, doc_id)
+
         if self.login and self._check_session_dead(response):
             raise SessionExpiredError("Facebook Cookies are expired.")
 
         reason = self._classify_error(response)
 
-        # --- schema changed: not recoverable ---
         if reason == "schema":
-            
             logger.error(
                 "GraphQL schema changed for %s — variables no longer match",
                 operation_name,
             )
             raise SchemaChangedError(
                 f"Facebook GraphQL schema for {operation_name!r} required variables no longer match. "
-                f"Check for a new update of facebook-gql-scraper, or open an issue: "
-                f"https://github.com/XD-MHLOO/facebook-gql-scraper/issues"
+                f"Update operations.json / the operation's variables."
             )
 
-        # --- doc-id rotation ---
         if reason == "doc_id":
             if _retried_count >= 1:
                 raise DocIdStillInvalidError(
                     f"'{operation_name}' doc id still invalid after re-discovery."
                 )
-            self.progress("Facebook rotated the doc_id. Re-discovering ...")
-            logger.info("doc_id invalid for %s", operation_name)
+            self.progress(f"Facebook rotated the doc_id of {operation_name}. Re-discovering ...")
             self._invalidate_doc_id(operation_name)
-
             return self.post_graphql(
-                operation_name,
-                reference_page_url,
-                variables,
-                _retried_count=_retried_count + 1,
+                operation_name, reference_page_url, variables, _retried_count=_retried_count + 1
             )
 
         if reason == "rate_limit":
-            raise RateLimitExceededError(
-                "'Facebook rate limit exceeded."
-            )
+            raise RateLimitExceededError("Facebook rate limit exceeded.")
+
         if reason == "login_required":
             raise LoginRequiredError(
                 "Login required: Facebook restricts access to this data to authenticated users."
             )
-        # --- dtsg rejection ---
+
         if self._is_csrf_token_invalid(response):
             if _retried_count >= 1:
                 if self.login:
-                    raise DtsgTokenStillInvalidError(
-                        "still invalid after using a new fb_dstg token."
-                    )
-                
+                    raise DtsgTokenStillInvalidError("still invalid after using a new fb_dtsg token.")
+                raise LsdTokenFetchError("Facebook still rejects the lsd token after one refresh.")
+
             self.csrf_token = None
             if self.login:
                 self.progress("Refreshing fb_dtsg token ...")
-                logger.info("Facebook rejected fb_dtsg, refreshing from error response")
-
                 refreshed = self._refresh_dtsg_from_response(response)
                 if not refreshed and self._get_csrf_token() is None:
                     raise DtsgTokenFetchError("Failed to refetch a new fb_dtsg token.")
 
             return self.post_graphql(
-                operation_name,
-                reference_page_url,
-                variables,
-                _retried_count=_retried_count + 1,
+                operation_name, reference_page_url, variables, _retried_count=_retried_count + 1
             )
 
-        # --- soft failure: rate-limit / transient server glitch ---
         if reason == "empty_node":
-            if _retried_count >= 10:
-                raise EmptyNodeError(
-                    f"'{operation_name}' still returns empty data after "
-                    f"{_retried_count} retries. Possible transient server error."
-                )
-            self.progress("Facebook returned empty node. Retrying with backoff ...")
-            logger.info("empty node response for %s — retrying", operation_name)
-
-            return self.post_graphql(
-                operation_name,
-                reference_page_url,
-                variables,
-                _retried_count=_retried_count + 1,
+            raise EmptyNodeError(
+                f"'{operation_name}' returned an empty node (possible soft block or transient error); "
+                f"not retried."
             )
 
         return response
@@ -531,9 +586,7 @@ class FacebookContext:
 
         response = self.post("https://web.facebook.com/ajax/navigation/", data=data)
         if self.debug:
-            self.debug_response(
-                response=response,
-            )
+            self.debug_response(response=response)
         return response
 
     def parse_graphql_response(self, raw):
@@ -550,114 +603,84 @@ class FacebookContext:
         return parsed
 
     # ------------------------------------------------------------------
-    # Debug saving
+    # Debug saving (cookies, tokens and Set-Cookie headers are redacted)
     # ------------------------------------------------------------------
 
-    def debug_response(self, response, operation_name = None, doc_id = None):
-        """Save a GraphQL response together with request/response information."""
+    def _debug_request(self, response, variables=None) -> dict:
+        req = response.request
+        data = {
+            "url": req.url,
+            "method": req.method,
+            "headers": _redact_headers(req.headers),
+            "body": _redact_form(req.body) if req.body else None,
+        }
+        if variables is not None:
+            data["variables"] = variables
+        return data
 
-        os.makedirs(self.debug_dir, exist_ok=True)
+    def debug_response(self, response, operation_name=None, doc_id=None):
+        """Save a response with its request (cookies and tokens redacted) to ``debug_dir``."""
+
         get_debug_dir = os.path.join(self.debug_dir, "GET")
-        os.makedirs(get_debug_dir, exist_ok=True)
         post_debug_dir = os.path.join(self.debug_dir, "POST")
+        os.makedirs(get_debug_dir, exist_ok=True)
         os.makedirs(post_debug_dir, exist_ok=True)
 
         if operation_name is None and doc_id is None:
             debug_data = {
-                "request": {
-                    "url": response.request.url,
-                    "method": response.request.method,
-                    "headers": dict(response.request.headers),
-                    "cookies": self.session.cookies.get_dict(),
-                    "body": response.request.body if response.request.body else None,
-                },
+                "request": self._debug_request(response),
                 "response": {
                     "status_code": response.status_code,
                     "reason": response.reason,
                     "url": response.url,
-                    "headers": dict(response.headers),
-                    "body": response.text
+                    "headers": _redact_headers(response.headers),
+                    "body": _redact_text(response.text),
                 },
             }
-
-            filepath_parsed = os.path.join(get_debug_dir, f"{quote(response.request.url, safe='')[:50]}.json")
-            
-            with open(filepath_parsed, "w", encoding="utf-8") as f:
+            filepath = os.path.join(get_debug_dir, f"{quote(response.request.url, safe='')[:50]}.json")
+            with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(debug_data, f, indent=2, ensure_ascii=False, default=json_default)
-
             return
 
-
-        filepath_raw = os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_raw.txt")
-
-        with open(filepath_raw, "w", encoding="utf-8") as f:
-            f.write(response.text)
+        with open(os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_raw.txt"), "w", encoding="utf-8") as f:
+            f.write(_redact_text(response.text))
 
         post_data = response.request.body or ""
-
-        from urllib.parse import parse_qs
-
-        # requests may give us bytes here
         if isinstance(post_data, bytes):
             post_data = post_data.decode("utf-8", errors="replace")
-
-        form = parse_qs(post_data, keep_blank_values=True)
-
-        variables_raw = form.get("variables", [None])[0]
-
+        variables_raw = parse_qs(post_data, keep_blank_values=True).get("variables", [None])[0]
         try:
             variables = json.loads(variables_raw) if variables_raw else None
         except json.JSONDecodeError:
             variables = variables_raw
 
         consolidated_json = consolidate_jsonl(response.text)
-
-        filepath_consolidated = os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_consolidated.json")
-
-        with open(filepath_consolidated, "w", encoding="utf-8") as f:
+        with open(os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_consolidated.json"), "w", encoding="utf-8") as f:
             json.dump(consolidated_json, f, indent=2, ensure_ascii=False)
 
         parsed = None
-
         if consolidated_json is not None:
-            # ---- 4. Noise removal (only if consolidate succeeded) ----
             noise_removed_json = remove_raw_facebook_json_noise(consolidated_json)
-            filepath_cleaned = os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_cleaned.json")
-
-            with open(filepath_cleaned, "w", encoding="utf-8") as f:
+            with open(os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_cleaned.json"), "w", encoding="utf-8") as f:
                 json.dump(noise_removed_json, f, indent=2, ensure_ascii=False)
-
-            # ---- 5. Parse (only if consolidate succeeded) ----
             try:
                 parsed = parse_facebook_payload(consolidated_json)
             except Exception as e:
-                logger.info(f"Parsed failed: {e}")
-                parsed = None
+                logger.info("Parse failed: %s", e)
         else:
-            logger.warning(
-                "Failed to consolidate (%s); saving request/response only.", operation_name
-            )
+            logger.warning("Failed to consolidate (%s); saving request/response only.", operation_name)
 
         debug_data = {
-            "request": {
-                "url": response.request.url,
-                "method": response.request.method,
-                "headers": dict(response.request.headers),
-                "cookies": self.session.cookies.get_dict(),
-                "body": response.request.body if response.request.body else None,
-                "variables": variables,
-            },
+            "request": self._debug_request(response, variables),
             "response": {
                 "status_code": response.status_code,
                 "reason": response.reason,
                 "url": response.url,
-                "headers": dict(response.headers),
+                "headers": _redact_headers(response.headers),
                 "parsed": parsed,
             },
         }
-
         filepath_parsed = os.path.join(post_debug_dir, f"{operation_name}_{doc_id}_parsed.json")
-
         with open(filepath_parsed, "w", encoding="utf-8") as f:
             json.dump(debug_data, f, indent=2, ensure_ascii=False, default=json_default)
 

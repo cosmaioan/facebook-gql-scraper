@@ -1,3 +1,4 @@
+import logging
 from typing import NamedTuple, Optional, Iterator, TypeVar, Literal, overload, Generic
 from datetime import datetime, timezone
 
@@ -50,6 +51,8 @@ from .exceptions import (
 )
 
 from .get_collection_token import get_collection_token
+
+logger = logging.getLogger(__name__)
 
 
 class Photo(NamedTuple):
@@ -539,6 +542,12 @@ class FacebookModel:
         try:
             return _walk()
         except (KeyError, TypeError, IndexError):
+            if not getattr(self, "_full_fetched", False):
+                # Reading a field the listing did not include costs a request: make it visible.
+                logger.info(
+                    "%s %s: field %r not loaded, fetching full metadata (one request)",
+                    type(self).__name__, self._data.get("id"), path[0],
+                )
             self._obtain_metadata()
 
         try:

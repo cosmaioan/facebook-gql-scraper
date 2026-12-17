@@ -33,6 +33,18 @@ from .facebookGraphql import (
     FacebookContext as FacebookContext,
 )
 
+from .session import (
+    RequestPolicy as RequestPolicy,
+    GuardedSession as GuardedSession,
+)
+
+from .cookies import (
+    ChromeSession as ChromeSession,
+    read_chrome_session as read_chrome_session,
+    load_cookie_file as load_cookie_file,
+    save_cookie_file as save_cookie_file,
+)
+
 from .facebookConsolidater import consolidate_jsonl as consolidate_jsonl
 
 from .unifiedFacebookParser import (
