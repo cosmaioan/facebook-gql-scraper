@@ -1,4 +1,11 @@
-# Facebook GraphQL Scraper
+# Facebook GraphQL Scraper (cosmaioan fork)
+
+> **Fork** of [XD-MHLOO/facebook-gql-scraper](https://github.com/XD-MHLOO/facebook-gql-scraper),
+> based on upstream 0.13.0 (commit `e03613a`). All upstream features are kept. The fork adds a
+> request policy (host allowlist, spacing, caps, no silent retries), keeps the session cookies on
+> facebook.com, reads cookies straight from your running Chrome, ships known GraphQL doc ids, and
+> redacts secrets from debug output. See [CHANGES-FORK.md](CHANGES-FORK.md) for every change and why.
+> Not published to PyPI: install from this repository.
 
 Scrape Facebook GraphQL data without an API key — profiles, posts, comments, reactions, groups, marketplace, advertisement, search_engine.
 
@@ -46,7 +53,7 @@ See the full [Documentation](https://XD-MHLOO.github.io/facebook-gql-scraper/)
 ## Installation
 
 ```bash
-pip install facebook-gql-scraper
+pip install "git+https://github.com/cosmaioan/facebook-gql-scraper.git"
 ```
 ---
 
@@ -59,13 +66,70 @@ The scraper supports two modes:
 - **Anonymous mode:** No account required. Limited to public data with strict rate limits; results may be incomplete.
 - **Authenticated mode:** Requires a valid Facebook session cookie file. Provides broader data access and more lenient rate limits.
 
-#### Export Facebook cookies (Authenticated mode)
+#### Cookies from your running Chrome (Authenticated mode, recommended)
 
-Export your Facebook session cookies as JSON and save them as
-`facebook_cookies.json` in your working directory.
+The library can take the Facebook session of your everyday Chrome over Chrome's own
+remote-debugging switch, the same route `facebook-cli`'s `fb login` uses:
+
+1. In Chrome open `chrome://inspect/#remote-debugging` and tick
+   **"Allow remote debugging for this browser instance"** (once; untick it when you are done).
+2. Read the cookies; Chrome shows an **Allow** dialog for each connection:
+
+```python
+ctx = fgs.FacebookContext(cookies_from_chrome=True)   # waits up to 5 min for the Allow click
+```
+
+or export them once to a file and use the file afterwards (no dialog per run):
+
+```bash
+python -m facebook_gql_scraper.cookies --out facebook_cookies.json
+```
+
+Only `facebook.com` cookies are taken (from the first Chrome profile that is logged in), and the
+context also uses that Chrome's real User-Agent. The library only sends `Browser.getVersion`,
+`Target.getBrowserContexts` and `Storage.getCookies` to Chrome. While the switch is on, any program
+on the computer can ask Chrome for its cookies; the Allow dialog is the only gate.
+
+#### Cookies from a file
+
+`cookies_file=` accepts a Cookie-Editor / EditThisCookie JSON export, a Chrome DevTools cookie
+list, or a `{"name": "value"}` object. `c_user` and `xs` must be present. The file is a full login:
+keep it private and out of git.
 
 - Firefox: [Cookie-Editor](https://addons.mozilla.org/en-US/firefox/addon/cookie-editor/)
 - Windows: [EditThisCookie (V3)](https://chromewebstore.google.com/detail/ojfebgpkimhlhcblbalbfjblapadhbol?utm_source=item-share-cb)
+
+#### Request policy (fork defaults)
+
+Every request goes through `fgs.RequestPolicy`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `min_interval` + `jitter` | 10 s + 0-5 s | gap between two facebook.com requests |
+| `max_requests` | `None` | cap on facebook.com requests per context |
+| `cdn_min_interval` | 0.2 s | gap between two fbcdn.net requests (static bundles) |
+| `cdn_max_requests` | `None` | cap on fbcdn.net requests per context |
+
+Only `https` to `facebook.com` / `fbcdn.net` is allowed, also across redirects. A redirect to a
+checkpoint or login page raises `CheckpointError`; an HTTP error from facebook.com raises
+`FacebookHTTPError`; an empty node, rate limit or login wall raises at once. The only automatic
+recovery is one doc-id rediscovery and one token refresh per call.
+
+```python
+ctx = fgs.FacebookContext(
+    cookies_from_chrome=True,
+    policy=fgs.RequestPolicy(min_interval=10, jitter=5, max_requests=120),
+    state_file="private/facebook_state.json",      # optional: cache discovered doc ids
+    bundle_cache_dir="private/fgs-bundle-cache",   # optional: cache Facebook's static JS bundles
+)
+```
+
+Known doc ids ship in `facebook_gql_scraper/operations.json`, so the group feed, single post,
+photo, comment and reply queries need no discovery. Other operations are discovered from
+Facebook's JS bundles on first use (thousands of static files; use `bundle_cache_dir`).
+Nothing is written to disk unless you pass `state_file`, `bundle_cache_dir` or `debug=True`, and
+the session token goes to the state file only with `persist_token=True`. Debug files have cookies,
+tokens and your user id redacted, but still contain other people's data: keep them private.
 
 See [How to Identify a Facebook URL](https://XD-MHLOO.github.io/facebook-gql-scraper/how-to-identify-a-facebook-url) if you don't know how to find the identifier from a Facebook URL.
 
@@ -84,7 +148,7 @@ user = fgs.Profile.from_user_id(ctx, user_id="100084254631043")
 # Or from username: user = fgs.Profile.from_username(ctx, username="Ishowspeed")
 print(user.display_name)
 ```
-> Pass `quiet=True` to `FacebookContext` to hide logs.
+> Progress is logged with Python `logging` (logger `facebook_gql_scraper`), never printed. Pass `quiet=True` to log it at DEBUG.
 ### Profile properties
 
 ```python
