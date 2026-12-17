@@ -98,3 +98,34 @@ class InvalidUsageError(FacebookGqlScraperException, ValueError):
 
 class InvalidIdTypeError(InvalidUsageError):
     """The provided id belongs to a different entity type than the one requested."""
+
+# ---------- request policy (fork: safety layer) ----------
+
+class RequestPolicyError(FacebookGqlScraperException):
+    """A request was refused or stopped by the request policy. Never retried."""
+
+
+class DisallowedHostError(RequestPolicyError):
+    """A request targeted a host outside facebook.com / fbcdn.net."""
+
+
+class RequestCapReachedError(RequestPolicyError):
+    """The configured maximum number of requests for this context was reached."""
+
+
+class CheckpointError(RequestPolicyError):
+    """Facebook redirected to a checkpoint or login page: stop and check the account in a browser."""
+
+
+class FacebookHTTPError(RequestPolicyError):
+    """Facebook answered with an HTTP error status (>= 400)."""
+
+
+# ---------- cookies ----------
+
+class CookiesError(FacebookGqlScraperException):
+    """Facebook cookies could not be loaded (file, format or missing login cookies)."""
+
+
+class ChromeCookiesError(CookiesError):
+    """Facebook cookies could not be read from Chrome's remote-debugging endpoint."""

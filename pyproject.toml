@@ -1,7 +1,7 @@
 [project]
 name = "facebook-gql-scraper"
-version = "0.13.0"
-description = "Scrape Facebook GraphQL data without an API key — profiles, posts, comments, reactions, groups, marketplace, search_engine."
+version = "0.13.0+fork.1"
+description = "Fork of facebook-gql-scraper with a request policy, scoped cookies and Chrome cookie import. Scrape Facebook GraphQL data — profiles, posts, comments, reactions, groups, marketplace, search_engine."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -11,6 +11,7 @@ dependencies = [
     "price-parser>=0.5.1",
     "pydantic>=2.14.3",
     "requests>=2.31.0",
+    "websocket-client>=1.8.0",
 ]
 
 [build-system]
@@ -20,9 +21,16 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["facebook_gql_scraper"]
 
+[tool.setuptools.package-data]
+facebook_gql_scraper = ["operations.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [dependency-groups]
 dev = [
     "pylint>=4.1.3",
+    "pytest>=8.0",
     "ruff>=0.17.1",
     "twine>=7.0.0",
 ]
